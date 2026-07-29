@@ -1,139 +1,133 @@
-# Noise-based UDP VPN in C++
+# Noise-Based UDP VPN in C++
 
-A custom, modern C++17 virtual private network (VPN) implementation built on Linux **TUN devices**, **UDP transport**, **Noise_IK protocol handshake**, and **ChaCha20-Poly1305 AEAD** per-packet encryption.
-
-Designed from the ground up to replace legacy TCP/AES-CBC toy implementations with production-inspired security principles used by WireGuard and IPsec.
+A lightweight VPN written in **C++17** for Linux using **TUN devices**, **UDP sockets**, the **Noise IK** handshake, and **ChaCha20-Poly1305** encryption. The project demonstrates how modern VPNs such as WireGuard are built using secure, efficient networking principles.
 
 ---
 
-## ⚡ Key Architectural Features
+## Features
 
-* **UDP Transport**: Prevents TCP-over-TCP meltdown by operating directly on datagram sockets.
-* **Noise_IK Handshake**: Modern 2-message Curve25519 key exchange providing mutual authentication, client identity hiding, and forward secrecy.
-* **ChaCha20-Poly1305 AEAD Encryption**: Every packet contains a 16-byte Poly1305 tag for message integrity and authenticity, using 96-bit nonces strictly derived from monotonic sequence numbers.
-* **Replay Protection**: Per-session 64-packet sliding window implementation (RFC 4303) that drops duplicate or out-of-window datagrams before decryption.
-* **Multi-Client Server**: Non-blocking `epoll` event loop capable of routing traffic between multiple peers, assigning virtual IPs (`10.8.0.0/24`), and supporting seamless peer IP/port roaming.
-* **Periodic Rekeying**: Sessions automatically trigger a Noise handshake rekey after $2^{30}$ packets or 3 minutes.
-* **Automated Routing & NAT**: Included scripts configure `iptables` NAT (MASQUERADE), IP forwarding, and client default routes automatically.
+* **UDP-based transport** for low latency and to avoid TCP-over-TCP issues
+* **Noise IK handshake** for mutual authentication and forward secrecy
+* **ChaCha20-Poly1305** authenticated encryption for every packet
+* **Replay protection** using a sliding window
+* **Multi-client support** with an `epoll`-based server
+* **Automatic rekeying** after time or packet limits
+* **Scripts** for configuring TUN interfaces, routing, and NAT
 
 ---
 
-## 📂 Codebase Architecture
+## Project Structure
 
-```
+```text
 Vpn-main/
-├── CMakeLists.txt         # Primary CMake build system
-├── Makefile               # Fallback GNU Makefile
-├── DESIGN.md              # Security analysis & WireGuard design comparison
-├── include/
-│   ├── common.h           # Shared constants, header formats, and nonce helpers
-│   ├── crypto.h           # ChaCha20-Poly1305 OpenSSL EVP wrappers
-│   ├── handshake.h        # Noise_IK_25519_ChaChaPoly_SHA256 state machine
-│   ├── session.h          # Peer state, sliding window replay, and IP pool
-│   └── tun.h              # TUN device creation and net interface configuration
-├── src/
-│   ├── crypto.cpp         # AEAD encryption / decryption implementation
-│   ├── handshake.cpp      # Noise_IK handshake state transition logic
-│   ├── session.cpp         # Session GC, replay window bitmask operations
-│   ├── tun.cpp            # ioctl(TUNSETIFF) allocation & IP helpers
-│   ├── server.cpp         # Multi-client UDP server epoll loop
-│   └── client.cpp         # Client loop with automatic rekeying & reconnect
-├── keygen/
-│   └── keygen.cpp         # Curve25519 static keypair generator
-├── tests/
-│   ├── test_crypto.cpp    # Unit tests for AEAD roundtrip & tamper rejection
-│   ├── test_handshake.cpp # Loopback Noise_IK key exchange unit tests
-│   └── test_replay.cpp    # RFC 4303 sliding window boundary unit tests
-└── scripts/
-    ├── setup_server.sh    # Server NAT & IP forwarding configuration script
-    └── setup_client.sh    # Client routing setup script
+├── include/          # Headers
+├── src/              # Client, server, crypto, handshake, TUN
+├── keygen/           # Curve25519 key generation
+├── tests/            # Unit tests
+├── scripts/          # Network setup scripts
+├── DESIGN.md         # Design and security notes
+├── CMakeLists.txt
+└── Makefile
 ```
 
 ---
 
-## 🧰 Prerequisites
-
-### Fedora / RHEL
-```bash
-sudo dnf install -y gcc-c++ cmake openssl-devel
-```
+## Requirements
 
 ### Ubuntu / Debian
+
 ```bash
 sudo apt update
 sudo apt install -y build-essential cmake libssl-dev
 ```
 
+### Fedora / RHEL
+
+```bash
+sudo dnf install -y gcc-c++ cmake openssl-devel
+```
+
 ---
 
-## 🛠️ Building & Unit Testing
+## Build
 
-### Build with CMake (Recommended)
+### Using CMake
+
 ```bash
-mkdir -p build && cd build
+mkdir build
+cd build
+
 cmake ..
 make -j$(nproc)
 
-# Run isolated unit tests (AEAD, Handshake, Replay Protection)
 ctest --output-on-failure
 ```
 
-### Build with Makefile
+### Using Make
+
 ```bash
 make -j$(nproc)
-
-# Run unit tests
 make tests
 ```
 
 ---
 
-## 🚀 Quickstart Guide
+## Running the VPN
 
-### 1. Generate Static Keypairs
-Before running the VPN, generate static Curve25519 keypairs for both server and client:
+### 1. Generate Keys
 
 ```bash
 ./build/keygen server
 ./build/keygen client
 ```
-This generates `server_private.key`, `server_public.key`, `client_private.key`, and `client_public.key`.
 
-### 2. Start the Server (Terminal 1)
+This creates the server and client Curve25519 key pairs.
+
+### 2. Start the Server
+
 ```bash
-# Set up IP forwarding and NAT (MASQUERADE) rules
 sudo ./scripts/setup_server.sh tun0
 
-# Launch the server
-sudo ./build/server --priv server_private.key --pub server_public.key
+sudo ./build/server \
+    --priv server_private.key \
+    --pub server_public.key
 ```
 
-### 3. Start the Client (Terminal 2)
+### 3. Start the Client
+
 ```bash
-# Configure client virtual IP (10.8.0.2) and tunnel default route
 sudo ./scripts/setup_client.sh 127.0.0.1 tun1 10.8.0.2
 
-# Launch the client
-sudo ./build/client --server 127.0.0.1 \
-                    --srvpub server_public.key \
-                    --priv client_private.key \
-                    --pub client_public.key
+sudo ./build/client \
+    --server 127.0.0.1 \
+    --srvpub server_public.key \
+    --priv client_private.key \
+    --pub client_public.key
 ```
 
-### 4. Test Traffic Flow (Terminal 3)
+### 4. Test the Tunnel
+
 ```bash
-# Ping the VPN server over the tunnel
 ping 10.8.0.1
 ```
 
 ---
 
-## 📖 Deep-Dive Security & Design Documentation
+## Design
 
-For an in-depth security analysis, Noise protocol state transition diagrams, wire formats, and a detailed breakdown of how this design compares to WireGuard and OpenVPN, check out [DESIGN.md](DESIGN.md).
+The implementation uses:
+
+* **TUN devices** for virtual networking
+* **UDP sockets** for transport
+* **Noise IK** for secure key exchange
+* **ChaCha20-Poly1305** for authenticated encryption
+* **Replay protection** to reject duplicate packets
+* **Automatic session rekeying** for long-lived connections
+
+Additional implementation details are available in `DESIGN.md`.
 
 ---
 
-## 📜 License
+## License
 
 MIT License.
